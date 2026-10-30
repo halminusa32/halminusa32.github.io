@@ -25,6 +25,10 @@
     
     <div id="room-setup">
         <p style="margin-bottom: 20px; font-size: 18px;">プレイを開始しますか？</p>
+        <label class="clear-effects-setting">
+            <input id="clear-effects-toggle" type="checkbox">
+            ライン消去演出
+        </label>
         <button id="play" class="btn gray" style="width: 140px; border-radius: 10px;">はい</button>
     </div>
 
@@ -45,7 +49,10 @@
 
         <div class="player-section">
             <div class="label">SOLO</div>
-            <canvas id="tetris" width="240" height="480"></canvas>
+            <div class="board-wrap">
+                <canvas id="tetris" width="240" height="480"></canvas>
+                <canvas id="line-clear-effects" class="effects-canvas" width="240" height="480" aria-hidden="true"></canvas>
+            </div>
         </div>
     </div>
 

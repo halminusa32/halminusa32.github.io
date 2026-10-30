@@ -1,118 +1,378 @@
-/* 基本設定 */
+@font-face {
+    font-family: "NicoMoji";
+    src: url("https://halminusa32.github.io/fonts/nicomoji-plus_v2-5.ttf") format("truetype");
+}
+
+* {
+    box-sizing: border-box;
+}
+
 body {
-    background-color: #0a0a0c;
-    color: #e0e0e0;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    min-height: 100vh;
+    margin: 0;
+    padding: 24px;
     display: flex;
     justify-content: center;
     align-items: center;
-    height: 100vh;
-    margin: 0;
     overflow: hidden;
+    background: #000;
+    color: #fff;
+    font-family: "NicoMoji", monospace;
+    touch-action: none;
+}
+
+button {
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
 }
 
 #game-container {
-    position: relative;
     display: flex;
-    flex-direction: column;
+    justify-content: center;
     align-items: center;
 }
 
-/* API入力・スタート画面 */
 #start-screen {
-    background: rgba(20, 20, 25, 0.95);
-    padding: 40px;
-    border-radius: 15px;
-    border: 1px solid #444;
-    box-shadow: 0 0 30px rgba(0, 0, 0, 0.7);
+    width: min(100%, 480px);
+    padding: 36px 28px;
+    border: 2px solid #333;
+    border-radius: 12px;
+    background: #111;
     text-align: center;
-    z-index: 100;
 }
 
 h1 {
-    color: #4285f4; /* Gemini Blue */
-    margin-bottom: 20px;
+    margin: 0 0 16px;
+    color: #ff3333;
     letter-spacing: 2px;
 }
 
-#api-key-input {
-    width: 280px;
-    padding: 12px;
-    margin: 20px 0;
-    background: #1a1a1a;
-    border: 1px solid #333;
-    color: #fff;
-    border-radius: 5px;
-    outline: none;
+#start-screen p {
+    color: #aaa;
+    line-height: 1.7;
 }
 
-#api-key-input:focus {
-    border-color: #4285f4;
-}
-
-.start-btn {
-    padding: 12px 40px;
-    background: #4285f4;
-    color: white;
-    border: none;
-    border-radius: 5px;
+.start-btn,
+#restart-button {
+    padding: 12px 32px;
+    border: 0;
+    border-radius: 10px;
+    background: #333;
     font-weight: bold;
-    cursor: pointer;
-    transition: 0.3s;
 }
 
-.start-btn:hover {
-    background: #3367d6;
-    transform: scale(1.05);
+.start-btn:hover,
+#restart-button:hover {
+    background: #555;
 }
 
-/* ゲーム画面レイアウト */
+.instructions {
+    margin: 24px 0 0;
+    font-size: 13px;
+}
+
+.clear-effects-setting {
+    display: block;
+    margin: 0 0 16px;
+    color: #aaa;
+    font-size: 13px;
+}
+
+.clear-effects-setting input {
+    accent-color: #ffcc00;
+    vertical-align: middle;
+}
+
 #game-ui {
     display: flex;
-    gap: 50px;
-    padding: 20px;
+    gap: 20px;
+    align-items: flex-start;
 }
 
-.player-side, .ai-side {
+.battle-side {
+    padding: 14px;
+    border: 2px solid #444;
+    border-radius: 10px;
+    background: #111;
     text-align: center;
 }
 
 .label {
-    font-size: 14px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     color: #888;
+    font-size: 10px;
     text-transform: uppercase;
 }
 
-canvas {
-    background: #111;
-    border: 3px solid #222;
-    box-shadow: 0 0 20px rgba(0,0,0,0.5);
+.stats {
+    min-height: 18px;
+    margin-bottom: 8px;
+    color: #888;
+    font-size: 10px;
+    white-space: nowrap;
 }
 
-/* Gemini AI（敵側）のキャンバスに少し光を当てる */
+.stats span {
+    color: #ffcc00;
+    font-family: monospace;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+#player-event {
+    color: #ffeb3b;
+    text-shadow: 0 0 8px #ff9800;
+}
+
+.board-layout {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+}
+
+.piece-panel {
+    width: 60px;
+    flex: 0 0 60px;
+    text-align: center;
+}
+
+.next-label {
+    margin-top: 20px;
+}
+
+canvas {
+    display: block;
+    background: #1a1a1a;
+    border: 1px solid #333;
+}
+
+#tetris,
+#enemy-tetris {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 #enemy-tetris {
     border-color: #4285f4;
 }
 
-/* 終了画面 */
-#game-over-screen {
+.board-wrap {
+    position: relative;
+    width: 240px;
+    height: 480px;
+    flex: 0 0 auto;
+}
+
+.board-wrap > .effects-canvas {
     position: absolute;
-    background: rgba(0,0,0,0.85);
+    inset: 1px;
+    z-index: 2;
+    width: calc(100% - 2px);
+    height: calc(100% - 2px);
+    border: 0;
+    background: transparent;
+    pointer-events: none;
+}
+
+.touch-controls {
+    position: fixed;
+    bottom: 20px;
+    left: 0;
+    z-index: 5;
+    display: flex;
     width: 100%;
-    height: 100%;
+    justify-content: space-between;
+    padding: 0 40px;
+    pointer-events: none;
+}
+
+.control-left-group,
+.control-right-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: auto;
+}
+
+.control-left-group > .gray {
+    margin-bottom: 10px;
+}
+
+.d-pad {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.move-row {
+    display: flex;
+    gap: 4px;
+}
+
+.btn {
+    width: 65px;
+    height: 65px;
+    border: 2px solid #444;
+    border-radius: 50%;
+    background: rgb(50 50 50 / 80%);
+    font-weight: bold;
+}
+
+.blue {
+    width: 120px;
+    height: 50px;
+    border-radius: 10px;
+    background: rgb(0 123 255 / 70%);
+    font-size: 10px;
+}
+
+.purple {
+    width: 80px;
+    height: 80px;
+    margin-bottom: 8px;
+    border-radius: 50%;
+    background: rgb(111 66 193 / 80%);
+    font-size: 24px;
+}
+
+.gray {
+    width: 80px;
+    height: 40px;
+    border-radius: 10px;
+    background: #333;
+    font-size: 14px;
+}
+
+#game-over-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    z-index: 200;
+    gap: 16px;
+    background: rgb(0 0 0 / 85%);
+    text-align: center;
 }
 
-#restart-button {
-    margin-top: 20px;
-    padding: 10px 30px;
-    background: #555;
-    color: white;
-    border: none;
-    cursor: pointer;
+#result-text {
+    margin: 0;
+    color: #ffcc00;
+    font-size: clamp(28px, 7vw, 48px);
+}
+
+#game-over-screen a {
+    color: #9cc5ff;
+}
+
+@media (max-width: 900px) {
+    body {
+        padding: 12px 8px;
+    }
+
+    #game-ui {
+        gap: 8px;
+        transform: scale(0.8);
+    }
+
+    .battle-side {
+        padding: 10px;
+    }
+
+    .board-layout {
+        gap: 8px;
+    }
+
+    .touch-controls {
+        padding: 0 24px;
+    }
+}
+
+@media (max-width: 600px) {
+    body {
+        min-height: 100svh;
+        padding: 8px 4px 150px;
+        align-items: flex-start;
+    }
+
+    #game-ui {
+        gap: 4px;
+        padding-top: 8px;
+        transform: none;
+    }
+
+    .battle-side {
+        padding: 6px 4px;
+        border-width: 1px;
+    }
+
+    .board-layout {
+        gap: 4px;
+    }
+
+    .piece-panel {
+        width: 36px;
+        flex-basis: 36px;
+    }
+
+    .piece-panel canvas {
+        width: 36px;
+        height: auto;
+    }
+
+    #tetris,
+    #enemy-tetris {
+        width: 100%;
+        height: auto;
+    }
+
+    .board-wrap {
+        width: min(30vw, 240px);
+        height: auto;
+        aspect-ratio: 1 / 2;
+    }
+
+    .board-wrap > .effects-canvas {
+        width: calc(100% - 2px);
+        height: calc(100% - 2px);
+    }
+
+    .stats {
+        font-size: 8px;
+        letter-spacing: -0.5px;
+    }
+
+    .stats span {
+        font-size: 10px;
+    }
+
+    .touch-controls {
+        bottom: 12px;
+        padding: 0 12px;
+    }
+
+    .btn {
+        width: 52px;
+        height: 52px;
+    }
+
+    .blue {
+        width: 112px;
+        height: 44px;
+    }
+
+    .purple {
+        width: 64px;
+        height: 64px;
+    }
+
+    .gray {
+        width: 72px;
+        height: 36px;
+    }
 }

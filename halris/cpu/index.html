@@ -2,35 +2,79 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <title>Gemini AI Tetris Battle</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HALRIS CPU Tetris Battle</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div id="game-container">
         <div id="start-screen">
-            <h1>GEMINI AI TETRIS</h1>
-            <p>Google AI Studioで取得したAPIキーを入力してください</p>
-            <input type="password" id="api-key-input" placeholder="Enter Gemini API Key">
-            <div class="difficulty-selection">
-                <button class="start-btn" id="start-game-btn">GAME START</button>
-            </div>
-            <p style="font-size: 10px; color: #666; margin-top: 10px;">※キーはGitHubには保存されず、ブラウザ内でのみ使用されます</p>
+            <h1>CPU TETRIS BATTLE</h1>
+            <p>APIキー不要。CPUとテトリスで対戦しよう！<br>ライン消去で攻撃し、おじゃまを相殺しよう。</p>
+            <label class="clear-effects-setting">
+                <input id="clear-effects-toggle" type="checkbox">
+                ライン消去演出
+            </label>
+            <button class="start-btn" id="start-game-btn">GAME START</button>
+            <p class="instructions">← → 移動　↓ ソフトドロップ　↑ / X 回転　Z 逆回転<br>Space ハードドロップ　C / Shift ホールド</p>
         </div>
 
         <div id="game-ui" style="display: none;">
-            <div class="player-side">
-                <div class="label">PLAYER (O-Spin)</div>
-                <div class="canvas-group">
-                    <canvas id="tetris" width="240" height="480"></canvas>
+            <section class="battle-side">
+                <div class="label">YOU</div>
+                <div class="stats">SCORE <span id="player-score">0</span>　LINES <span id="player-lines">0</span>　LEVEL <span id="player-level">1</span>　REN <span id="player-ren">0</span>　OJAMA <span id="player-garbage">0</span> <span id="player-event" aria-live="polite"></span></div>
+                <div class="board-layout">
+                    <div class="piece-panel">
+                        <div class="label">HOLD</div>
+                        <canvas id="player-hold" width="60" height="60"></canvas>
+                        <div class="label next-label">NEXT</div>
+                        <canvas id="player-next" width="60" height="180"></canvas>
+                    </div>
+                    <div class="board-wrap">
+                        <canvas id="tetris" width="240" height="480" aria-label="プレイヤーのゲーム盤"></canvas>
+                        <canvas id="player-line-clear-effects" class="effects-canvas" width="240" height="480" aria-hidden="true"></canvas>
+                    </div>
                 </div>
-            </div>
-            <div class="ai-side">
-                <div class="label">GEMINI AI (4-Wide)</div>
-                <div class="canvas-group">
-                    <canvas id="enemy-tetris" width="240" height="480"></canvas>
+            </section>
+            <section class="battle-side">
+                <div class="label">CPU</div>
+                <div class="stats">LINES <span id="cpu-lines">0</span>　REN <span id="cpu-ren">0</span>　OJAMA <span id="cpu-garbage">0</span></div>
+                <div class="board-layout">
+                    <div class="board-wrap">
+                        <canvas id="enemy-tetris" width="240" height="480" aria-label="CPUのゲーム盤"></canvas>
+                        <canvas id="cpu-line-clear-effects" class="effects-canvas" width="240" height="480" aria-hidden="true"></canvas>
+                    </div>
+                    <div class="piece-panel">
+                        <div class="label">HOLD</div>
+                        <canvas id="cpu-hold" width="60" height="60"></canvas>
+                        <div class="label next-label">NEXT</div>
+                        <canvas id="cpu-next" width="60" height="180"></canvas>
+                    </div>
                 </div>
+            </section>
+        </div>
+    </div>
+    <div class="touch-controls" aria-label="タッチ操作">
+        <div class="control-left-group">
+            <button id="ctrl-hold" class="btn gray">HOLD</button>
+            <div class="d-pad">
+                <button id="ctrl-drop" class="btn blue">SPACE(Hard Drop)</button>
+                <div class="move-row">
+                    <button id="ctrl-left" class="btn" aria-label="左へ移動">←</button>
+                    <button id="ctrl-right" class="btn" aria-label="右へ移動">→</button>
+                </div>
+                <button id="ctrl-down" class="btn" aria-label="下へ移動">↓</button>
             </div>
         </div>
+        <div class="control-right-group">
+            <button id="ctrl-rot-l" class="btn purple">Z</button>
+            <button id="ctrl-rot-r" class="btn purple">X</button>
+        </div>
+    </div>
+    <div id="game-over-screen" style="display: none;">
+        <h2 id="result-text">GAME OVER</h2>
+        <button id="restart-button">もう一度遊ぶ</button>
+        <a href="../">HALRISメニューへ</a>
     </div>
     <script type="module" src="script.js"></script>
 </body>

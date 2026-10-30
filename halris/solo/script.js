@@ -1,3 +1,4 @@
+import { ClearParticleEffect } from '../clear-particles.js';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js";
 import { getDatabase, ref, set } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-database.js";
 
@@ -16,10 +17,13 @@ const db = getDatabase(app);
 const roomId = "solo-room-data";
 
 const canvas = document.getElementById('tetris'), ctx = canvas.getContext('2d');
+const clearParticleEffect = new ClearParticleEffect(document.getElementById('line-clear-effects'));
 const hCanvas = document.getElementById('hold-canvas'), hCtx = hCanvas.getContext('2d');
 const nCanvas = document.getElementById('next-canvas'), nCtx = nCanvas.getContext('2d');
 
 const ROWS = 20, COLS = 10, SIZE = 24;
+const GAME_OVER_LINE_Y = SIZE;
+const CLEAR_EFFECTS_KEY = 'halrisLineClearEffects';
 const O_SPIN_THRESHOLD = 10; 
 
 const COLORS = { 
@@ -56,6 +60,8 @@ let comboCount = -1, isBackToBack = false;
 let clearingLines = []; 
 let clearAnimTimer = 0;
 const CLEAR_ANIM_DURATION = 1; 
+const CLEAR_ANIMATION_FRAMES = 12;
+let clearEffectsEnabled = localStorage.getItem(CLEAR_EFFECTS_KEY) !== 'false';
 
 let level = 1;
 const MAX_LEVEL = 15; 
@@ -64,6 +70,13 @@ const DAS_DELAY = 150, ARR_SPEED = 30, SOFT_DROP_SPEED = 15;
 let keyStates = {}, moveTimers = {};   
 
 let lastSyncedPos = {x: 0, y: 0, r: 0};
+const clearEffectsToggle = document.getElementById('clear-effects-toggle');
+clearEffectsToggle.checked = clearEffectsEnabled;
+clearEffectsToggle.addEventListener('change', () => {
+    clearEffectsEnabled = clearEffectsToggle.checked;
+    localStorage.setItem(CLEAR_EFFECTS_KEY, String(clearEffectsEnabled));
+    if (!clearEffectsEnabled) clearParticleEffect.clear();
+});
 
 function sync(forceReset = false) {
     if(gameOver && !forceReset) return;
@@ -194,13 +207,18 @@ function lockPiece() {
             if (current.shape[y][x]) { let ny = current.pos.y + y, nx = current.pos.x + x; if (ny >= 0 && ny < ROWS) board[ny][nx] = COLORS[current.type]; }
         }
     }
+    if (board[0].some(cell => cell !== null)) {
+        showGameOver();
+        return;
+    }
     clearingLines = [];
     for (let y = 0; y < ROWS; y++) { if (board[y].every(cell => cell !== null)) clearingLines.push(y); }
     const isSpin = (rotationTimestamps.length > 0);
     const cleared = clearingLines.length;
     if (cleared > 0) {
         if (cleared === 4) playSound('tetris'); else playSound('clear');
-        clearAnimTimer = CLEAR_ANIM_DURATION; 
+        clearAnimTimer = clearEffectsEnabled ? CLEAR_ANIMATION_FRAMES : CLEAR_ANIM_DURATION;
+        if (clearEffectsEnabled) clearParticleEffect.burst(clearingLines, board);
         score += calculateScore(cleared, isSpin);
         totalLines += cleared;
     } else {
@@ -325,11 +343,27 @@ function update() {
         else { if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; } if (level >= MAX_LEVEL && current) { while (!collide(board, { pos: { x: current.pos.x, y: current.pos.y + 1 }, shape: current.shape })) { current.pos.y++; } } }
     }
     ctx.fillStyle = '#2e2e2e'; ctx.fillRect(0,0,canvas.width,canvas.height);
-    for (let y=0; y<ROWS; y++) { for (let x=0; x<COLS; x++) { if (board[y][x]) { drawBlock(ctx, x, y, clearingLines.includes(y) ? '#ffffff' : board[y][x]); } } }
+    for (let y=0; y<ROWS; y++) {
+        for (let x=0; x<COLS; x++) {
+            if (board[y][x] && !(clearEffectsEnabled && clearAnimTimer > 0 && clearingLines.includes(y))) {
+                drawBlock(ctx, x, y, board[y][x]);
+            }
+        }
+    }
+    clearParticleEffect.render();
     if(current && clearAnimTimer === 0) {
         drawGhost();
         for (let y=0; y<current.shape.length; y++) { for (let x=0; x<current.shape[y].length; x++) { if (current.shape[y][x] && current.pos.y+y >= 0) drawBlock(ctx, current.pos.x+x, current.pos.y+y, COLORS[current.type]); } }
     }
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = 'rgba(255, 64, 64, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.moveTo(0, GAME_OVER_LINE_Y);
+    ctx.lineTo(canvas.width, GAME_OVER_LINE_Y);
+    ctx.stroke();
+    ctx.restore();
     requestID = requestAnimationFrame(update);
 }
 
@@ -345,6 +379,7 @@ function resetGame() {
     gameOver = false; current = null; holdPiece = null; canHold = true; bag = []; nextQueue = []; 
     score = 0; totalLines = 0; level = 1; comboCount = -1; isBackToBack = false; rotationTimestamps = [];
     clearAnimTimer = 0; clearingLines = [];
+    clearParticleEffect.clear();
     document.getElementById('line-count').innerText = "0";
     document.getElementById('score-display').innerText = "0";
     if (document.getElementById('level')) document.getElementById('level').innerText = "1";
