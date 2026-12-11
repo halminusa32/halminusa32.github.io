@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#6750a4">
+  <title>Ripple / WebView Test</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --primary: #6750a4;
+      --on-primary: #fff;
+      --surface: #fffbfe;
+      --surface-variant: #e7e0ec;
+      --ink: #1d1b20;
+      --muted: #625b71;
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; margin: 0; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--surface);
+      line-height: 1.5;
+      -webkit-tap-highlight-color: transparent;
+    }
+    header {
+      padding: max(22px, env(safe-area-inset-top)) 20px 22px;
+      color: var(--on-primary);
+      background: var(--primary);
+    }
+    header p { margin: 6px 0 0; opacity: .9; font-size: .94rem; }
+    h1 { margin: 0; font-size: 1.45rem; font-weight: 700; }
+    main { width: min(760px, 100%); margin: 0 auto; padding: 22px 18px 36px; }
+    .intro { margin: 0 0 18px; color: var(--muted); }
+    .tap-zone {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 230px;
+      overflow: hidden;
+      isolation: isolate;
+      border: 1px solid #d0c7d8;
+      border-radius: 22px;
+      background: #f3edf7;
+      text-align: center;
+      touch-action: manipulation;
+      user-select: none;
+      cursor: pointer;
+    }
+    .tap-zone:focus-visible, button:focus-visible {
+      outline: 3px solid #8b70c9;
+      outline-offset: 3px;
+    }
+    .tap-copy { pointer-events: none; padding: 24px; z-index: 1; }
+    .tap-copy strong { display: block; font-size: 1.35rem; }
+    .tap-copy span { display: block; color: var(--muted); margin-top: 6px; }
+    .ripple {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      background: rgba(103, 80, 164, .26);
+      transform: scale(0);
+      animation: ripple-expand 650ms ease-out forwards;
+      z-index: 0;
+    }
+    @keyframes ripple-expand {
+      to { transform: scale(1); opacity: 0; }
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .card {
+      padding: 15px;
+      border-radius: 16px;
+      background: var(--surface-variant);
+      min-height: 92px;
+    }
+    .card small { color: var(--muted); display: block; }
+    .card strong { display: block; margin-top: 5px; font-size: 1.05rem; overflow-wrap: anywhere; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 11px 18px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .primary { background: var(--primary); color: white; }
+    .tonal { background: #eee8f7; color: #3d2b68; }
+    .note {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border-left: 4px solid var(--primary);
+      background: #f7f2fa;
+      border-radius: 8px;
+      color: #494353;
+      font-size: .92rem;
+    }
+    footer { margin-top: 22px; color: var(--muted); font-size: .82rem; text-align: center; }
+    @media (max-width: 420px) {
+      .cards { grid-template-columns: 1fr 1fr; }
+      .card { padding: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ripple { animation-duration: 1ms; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ripple / WebView Test</h1>
+    <p>HTML・CSS・JavaScriptだけで動く、タッチ反応テスト</p>
+  </header>
+
+  <main>
+    <p class="intro">
+      下のエリアをタップしてください。タップ位置にMaterial Design風の波紋が表示されます。
+      ページの文字やボタンが正常に表示され続けるかも確認できます。
+    </p>
+
+    <section class="tap-zone" id="tapZone" role="button" tabindex="0"
+             aria-label="ここをタップして波紋を表示">
+      <div class="tap-copy">
+        <strong>ここをタップ</strong>
+        <span>Tap anywhere in this area</span>
+      </div>
+    </section>
+
+    <section class="cards" aria-live="polite">
+      <div class="card">
+        <small>タップ回数</small>
+        <strong id="tapCount">0</strong>
+      </div>
+      <div class="card">
+        <small>JavaScript</small>
+        <strong id="jsStatus">動作中</strong>
+      </div>
+      <div class="card">
+        <small>ページ表示時刻</small>
+        <strong id="loadedAt">確認中…</strong>
+      </div>
+      <div class="card">
+        <small>経過時間</small>
+        <strong id="elapsed">0.0 秒</strong>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button class="primary" id="testButton" type="button">ボタンでも波紋を試す</button>
+      <button class="tonal" id="resetButton" type="button">回数をリセット</button>
+    </div>
+
+    <div class="note">
+      <strong>確認ポイント：</strong>
+      最初に表示された後で画面が真っ白になるか、読み込み表示が終わらないか、
+      波紋・文字・カウンターが動作し続けるかを確認してください。
+    </div>
+
+    <footer>
+      Standalone test page · No login · No external scripts · No data is sent
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+      const zone = document.getElementById("tapZone");
+      const countOutput = document.getElementById("tapCount");
+      const loadedAt = document.getElementById("loadedAt");
+      const elapsedOutput = document.getElementById("elapsed");
+      const testButton = document.getElementById("testButton");
+      const resetButton = document.getElementById("resetButton");
+
+      let taps = 0;
+      const startTime = performance.now();
+
+      loadedAt.textContent = new Date().toLocaleTimeString("ja-JP");
+      document.getElementById("jsStatus").textContent = "動作中";
+
+      function addRipple(target, x, y) {
+        const rect = target.getBoundingClientRect();
+        const diameter = Math.max(
+          Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y)) * 2,
+          90
+        );
+        const ripple = document.createElement("span");
+        ripple.className = "ripple";
+        ripple.style.width = diameter + "px";
+        ripple.style.height = diameter + "px";
+        ripple.style.left = (x - diameter / 2) + "px";
+        ripple.style.top = (y - diameter / 2) + "px";
+        target.appendChild(ripple);
+        ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+      }
+
+      function registerTap(target, x, y) {
+        taps += 1;
+        countOutput.textContent = String(taps);
+        addRipple(target, x, y);
+      }
+
+      zone.addEventListener("pointerdown", (event) => {
+        const rect = zone.getBoundingClientRect();
+        registerTap(zone, event.clientX - rect.left, event.clientY - rect.top);
+      });
+
+      zone.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          registerTap(zone, zone.clientWidth / 2, zone.clientHeight / 2);
+        }
+      });
+
+      testButton.addEventListener("click", () => {
+        const rect = testButton.getBoundingClientRect();
+        // The button itself gets a visible ripple using the same effect.
+        addRipple(testButton, rect.width / 2, rect.height / 2);
+        taps += 1;
+        countOutput.textContent = String(taps);
+      });
+
+      resetButton.addEventListener("click", () => {
+        taps = 0;
+        countOutput.textContent = "0";
+      });
+
+      function updateElapsed() {
+        elapsedOutput.textContent = ((performance.now() - startTime) / 1000).toFixed(1) + " 秒";
+      }
+      updateElapsed();
+      setInterval(updateElapsed, 100);
+    })();
+  </script>
+</body>
+</html>
