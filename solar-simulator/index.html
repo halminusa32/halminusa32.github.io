@@ -102,6 +102,14 @@
         /* 右側情報パネルのスライド表示・非表示 */
         #info-panel {
             transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+            transform: translateX(120%);
+            opacity: 0;
+        }
+
+        #info-panel.hidden-panel {
+            transform: translateX(120%);
+            opacity: 0;
+            pointer-events: none;
         }
 
         /* 画面左下の十字4方向＋斜め4方向移動パッド */
@@ -258,7 +266,7 @@
     <div id="labels-container" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
 
     <!-- マイクラPE風ドラッグ視点移動インジケーター -->
-    <div id="mcpe-drag-indicator" aria-hidden="true">
+    <div id="mcpe-drag-indicator" aria-hidden="true" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:25;">
         <div id="mcpe-thumb-circle" class="mcpe-thumb-circle"></div>
     </div>
 
@@ -320,7 +328,7 @@
         <div class="glass-panel rounded-2xl px-4 py-2.5">
             <h1 class="text-sm sm:text-base font-bold tracking-wider text-white flex items-center gap-2">
                 <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
-                3D 太陽系シミュレーション
+                3D 太陽系シミュレーション by Google Gemini
             </h1>
             <p class="text-[10px] sm:text-xs text-slate-300 mt-0.5">
                 ドラッグで見回す / スクロールで前後移動 / 惑星をクリックで詳細表示
@@ -335,16 +343,8 @@
             </button>
             <div id="keyboard-help-body" class="px-3.5 pb-3 pt-1 border-t border-white/10 text-[10px] text-slate-300 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                    <span>ダッシュ（常時有効）</span>
-                    <span class="font-mono text-amber-300 bg-white/10 px-1.5 py-0.5 rounded">常時ON</span>
-                </div>
-                <div class="flex items-center justify-between gap-2">
                     <span>上昇 / 下降</span>
                     <span class="font-mono text-sky-300 bg-white/10 px-1.5 py-0.5 rounded">Space / Shift</span>
-                </div>
-                <div class="flex items-center justify-between gap-2">
-                    <span>ダッシュ（約2.5倍速）</span>
-                    <span class="font-mono text-sky-300 bg-white/10 px-1.5 py-0.5 rounded">Ctrl 同時押し</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span>再生 / 一時停止</span>
@@ -440,6 +440,11 @@
                 視点リセット
             </button>
         </div>
+    </div>
+
+    <!-- テクスチャ出典クレジット（外部画像へ差し替えた際に出典を明記） -->
+    <div id="texture-credit" class="fixed bottom-2 right-3 z-20 text-[10px] text-slate-400/90 bg-slate-950/60 border border-white/10 rounded-full px-2.5 py-0.5 backdrop-blur-sm">
+        Texture: Procedural Canvas
     </div>
 
     <script>
@@ -609,8 +614,8 @@
         let targetYaw = 0;
         let targetPitch = 0;
         let isLooking = false;
+        let lookPointerId = null;
         let isCameraTransitioning = false;
-        let desiredCameraOffset = null;
         let desiredLookDirection = null;
 
         // 再利用する一時ベクトル
@@ -649,9 +654,6 @@
         let descendHeld = false;
         let isDragIndicatorVisible = false;
 
-        /**
-         * 現在のカメラ位置と yaw / pitch に基づいて controls.target を前方へ同期する
-         */
         function syncLookTarget() {
             if (!camera || !controls) return;
             const cosPitch = Math.cos(pitch);
@@ -663,9 +665,6 @@
             controls.target.copy(camera.position).addScaledVector(lookDirVec, lookForwardOffset);
         }
 
-        /**
-         * 指定したワールド座標の方向へ視線（ヨー・ピッチ）を合わせる
-         */
         function aimCameraAtWorldPos(worldPos, snapImmediately = false) {
             if (!camera) return;
             aimDirVec.subVectors(worldPos, camera.position);
@@ -682,9 +681,6 @@
             }
         }
 
-        /**
-         * マイクラPE風ドラッグインジケーターを表示する
-         */
         function showMcpeIndicator(clientX, clientY) {
             const indicator = document.getElementById('mcpe-drag-indicator');
             if (!indicator) return;
@@ -693,9 +689,6 @@
             updateMcpeIndicator(clientX, clientY);
         }
 
-        /**
-         * マイクラPE風ドラッグインジケーターの位置を更新する
-         */
         function updateMcpeIndicator(clientX, clientY) {
             const thumb = document.getElementById('mcpe-thumb-circle');
             if (!thumb || !isDragIndicatorVisible) return;
@@ -713,9 +706,6 @@
             thumb.style.pointerEvents = 'none';
         }
 
-        /**
-         * マイクラPE風ドラッグインジケーターを非表示にする
-         */
         function hideMcpeIndicator() {
             const indicator = document.getElementById('mcpe-drag-indicator');
             isDragIndicatorVisible = false;
@@ -724,10 +714,6 @@
             }
         }
 
-        /**
-         * 4方向＋斜め方向移動ボタンの押下・スライド追従操作を初期化する
-         * マイクラ統合版と同様に、隣接する2方向が同時押下／スライド跨ぎのとき斜めボタンを表示する
-         */
         function setupDpadControls() {
             const zone = document.getElementById('virtual-dpad-zone');
             if (!zone) return;
@@ -749,9 +735,7 @@
             function syncDpadVisuals() {
                 Object.keys(buttons).forEach((dir) => {
                     const btn = buttons[dir];
-                    if (btn) {
-                        btn.classList.toggle('pressed', Boolean(dpadPressedDirs[dir]));
-                    }
+                    if (btn) btn.classList.toggle('pressed', Boolean(dpadPressedDirs[dir]));
                 });
 
                 const f = Boolean(dpadPressedDirs.forward);
@@ -784,13 +768,8 @@
                 syncDpadVisuals();
             }
 
-            /**
-             * ポインター座標から押下すべき方向を決定する
-             * 隣接する2方向の境界付近にスライドしたときは両方向をオンにして斜めボタンを表示する
-             */
             function updateDirsFromClientPos(clientX, clientY) {
                 clearAllDpadDirs();
-
                 const zoneRect = zone.getBoundingClientRect();
                 const cx = zoneRect.left + zoneRect.width / 2;
                 const cy = zoneRect.top + zoneRect.height / 2;
@@ -803,7 +782,6 @@
                     return;
                 }
 
-                // 角度（-180°〜180°、0°が右、-90°が上/前、+90°が下/後）で45°刻みの扇形判定を行う
                 const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
                 if (deg >= -22.5 && deg < 22.5) {
                     dpadPressedDirs.right = true;
@@ -862,9 +840,6 @@
             window.addEventListener('blur', () => releaseDpad());
         }
 
-        /**
-         * 画面右側の「上昇」「下降」ボタンの長押し操作を初期化する
-         */
         function setupVerticalMoveButtons() {
             const ascendBtn = document.getElementById('ascend-btn');
             const descendBtn = document.getElementById('descend-btn');
@@ -902,23 +877,13 @@
             bindHoldButton(descendBtn, (val) => { descendHeld = val; });
         }
 
-        /**
-         * エラーメッセージバナーを表示する
-         */
         function showErrorBanner(message) {
             const banner = document.getElementById('error-banner');
             const msgEl = document.getElementById('error-message');
-            if (msgEl && message) {
-                msgEl.textContent = message;
-            }
-            if (banner) {
-                banner.classList.remove('hidden');
-            }
+            if (msgEl && message) msgEl.textContent = message;
+            if (banner) banner.classList.remove('hidden');
         }
 
-        /**
-         * 2D Canvasから各天体用のプロシージャルテクスチャを生成する
-         */
         function createProceduralTexture(id) {
             const canvas = document.createElement('canvas');
             canvas.width = 512;
@@ -933,7 +898,6 @@
                 grad.addColorStop(1, '#c2410c');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 600; i++) {
                     ctx.fillStyle = `rgba(255, ${180 + Math.floor(Math.random() * 75)}, 50, ${Math.random() * 0.25})`;
                     ctx.beginPath();
@@ -959,7 +923,6 @@
                 grad.addColorStop(1, '#b58d52');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 45; i++) {
                     ctx.fillStyle = `rgba(255, 240, 200, ${0.08 + Math.random() * 0.14})`;
                     ctx.fillRect(0, Math.random() * 256, 512, 4 + Math.random() * 14);
@@ -971,7 +934,6 @@
                 grad.addColorStop(1, '#0c4a6e');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 42; i++) {
                     ctx.fillStyle = Math.random() > 0.25 ? '#228b57' : '#a3a375';
                     ctx.beginPath();
@@ -986,13 +948,9 @@
                     );
                     ctx.fill();
                 }
-
-                // 極地の氷冠
                 ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
                 ctx.fillRect(0, 0, 512, 20);
                 ctx.fillRect(0, 236, 512, 20);
-
-                // 雲層
                 for (let i = 0; i < 55; i++) {
                     ctx.fillStyle = `rgba(255, 255, 255, ${0.15 + Math.random() * 0.35})`;
                     ctx.beginPath();
@@ -1006,14 +964,12 @@
                 grad.addColorStop(1, '#7c2d12');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 120; i++) {
                     ctx.fillStyle = Math.random() > 0.5 ? 'rgba(124, 45, 18, 0.4)' : 'rgba(251, 146, 60, 0.25)';
                     ctx.beginPath();
                     ctx.ellipse(Math.random() * 512, Math.random() * 256, 6 + Math.random() * 25, 3 + Math.random() * 12, 0, 0, Math.PI * 2);
                     ctx.fill();
                 }
-
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
                 ctx.fillRect(0, 0, 512, 10);
                 ctx.fillRect(0, 246, 512, 10);
@@ -1023,8 +979,6 @@
                     ctx.fillStyle = colors[Math.floor((y / 8) % colors.length)];
                     ctx.fillRect(0, y, 512, 8 + Math.random() * 6);
                 }
-
-                // 大赤斑
                 ctx.fillStyle = 'rgba(194, 65, 38, 0.85)';
                 ctx.beginPath();
                 ctx.ellipse(320, 155, 34, 18, 0, 0, Math.PI * 2);
@@ -1046,7 +1000,6 @@
                 grad.addColorStop(1, '#38bdf8');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 20; i++) {
                     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
                     ctx.fillRect(0, Math.random() * 256, 512, 6);
@@ -1058,7 +1011,6 @@
                 grad.addColorStop(1, '#1d4ed8');
                 ctx.fillStyle = grad;
                 ctx.fillRect(0, 0, 512, 256);
-
                 for (let i = 0; i < 30; i++) {
                     ctx.fillStyle = 'rgba(147, 197, 253, 0.14)';
                     ctx.fillRect(0, Math.random() * 256, 512, 3 + Math.random() * 8);
@@ -1070,9 +1022,6 @@
             return texture;
         }
 
-        /**
-         * 土星の環（カッシーニの空隙含む）および天王星の淡い環のテクスチャを生成する
-         */
         function createRingTexture(isSubtle = false) {
             const canvas = document.createElement('canvas');
             canvas.width = 512;
@@ -1090,7 +1039,7 @@
                 grad.addColorStop(0.18, 'rgba(210, 190, 150, 0.45)');
                 grad.addColorStop(0.35, 'rgba(240, 224, 185, 0.9)');
                 grad.addColorStop(0.55, 'rgba(180, 155, 115, 0.65)');
-                grad.addColorStop(0.62, 'rgba(0, 0, 0, 0.06)'); // カッシーニの空隙
+                grad.addColorStop(0.62, 'rgba(0, 0, 0, 0.06)');
                 grad.addColorStop(0.70, 'rgba(230, 210, 170, 0.85)');
                 grad.addColorStop(0.92, 'rgba(195, 175, 140, 0.35)');
                 grad.addColorStop(1.0, 'rgba(195, 175, 140, 0)');
@@ -1101,9 +1050,6 @@
             return new THREE.CanvasTexture(canvas);
         }
 
-        /**
-         * 太陽の光輪（グロー）スプライト用テクスチャを生成する
-         */
         function createGlowTexture() {
             const canvas = document.createElement('canvas');
             canvas.width = 256;
@@ -1119,9 +1065,6 @@
             return new THREE.CanvasTexture(canvas);
         }
 
-        /**
-         * 背景の星空（スターフィールド）を生成する
-         */
         function createStarfield() {
             const starCount = 4500;
             const positions = new Float32Array(starCount * 3);
@@ -1157,13 +1100,9 @@
                 opacity: 0.85
             });
 
-            const stars = new THREE.Points(geometry, material);
-            scene.add(stars);
+            scene.add(new THREE.Points(geometry, material));
         }
 
-        /**
-         * 3Dシーン・天体・軌道線・コントロールの初期化
-         */
         function init() {
             try {
                 if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
@@ -1186,7 +1125,6 @@
                 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
                 container.appendChild(renderer.domElement);
 
-                // カメラ位置を中心としたマイクラ風ルック操作のため OrbitControls の回転・パンは無効化
                 controls = new THREE.OrbitControls(camera, renderer.domElement);
                 controls.enableDamping = true;
                 controls.dampingFactor = 0.08;
@@ -1204,15 +1142,16 @@
                 targetPitch = pitch;
                 syncLookTarget();
 
-                // 太陽光源と環境光・半球光
-                const sunLight = new THREE.PointLight(0xfff5e0, 2.2, 320, 0.35);
+                // 太陽（恒星）のみを主光源とし、減衰を抑えて太陽系全体へ光を届ける
+                const sunLight = new THREE.PointLight(0xfff5e0, 3.6, 0, 0.12);
                 sunLight.position.set(0, 0, 0);
                 scene.add(sunLight);
 
-                const ambientLight = new THREE.AmbientLight(0x334155, 0.85);
+                // 非恒星天体の反射光・明暗コントラストを際立たせるため環境光・半球光は最小限に抑える
+                const ambientLight = new THREE.AmbientLight(0x1e293b, 0.14);
                 scene.add(ambientLight);
 
-                const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.45);
+                const hemiLight = new THREE.HemisphereLight(0x94a3b8, 0x020617, 0.08);
                 scene.add(hemiLight);
 
                 createStarfield();
@@ -1240,8 +1179,8 @@
                         ? new THREE.MeshBasicMaterial({ map: texture })
                         : new THREE.MeshStandardMaterial({
                             map: texture,
-                            roughness: 0.78,
-                            metalness: 0.05
+                            roughness: 0.62,
+                            metalness: 0.12
                         });
 
                     const mesh = new THREE.Mesh(geometry, material);
@@ -1273,27 +1212,25 @@
                         mesh.add(glowSprite);
                     }
 
-                    // 地球の月
+                    // 地球の月と地球の影（月食演出用）
                     if (data.id === 'earth') {
                         moonPivot = new THREE.Group();
                         mesh.add(moonPivot);
                         const moonGeo = new THREE.SphereGeometry(0.28, 24, 24);
                         const moonMat = new THREE.MeshStandardMaterial({
                             color: 0xd1d5db,
-                            roughness: 0.9
+                            roughness: 0.78,
+                            metalness: 0.06
                         });
                         moonMesh = new THREE.Mesh(moonGeo, moonMat);
                         moonMesh.position.set(2.2, 0, 0);
                         moonPivot.add(moonMesh);
 
-                        // 地球が太陽光を遮ってできる影（本影・半影）の3Dボリューム
                         earthShadowGroup = new THREE.Group();
                         scene.add(earthShadowGroup);
 
-                        // 本影（濃い影の円錐）
                         const umbraLength = 14;
                         const umbraGeo = new THREE.ConeGeometry(data.radius * 0.95, umbraLength, 32, 1, true);
-                        // 円錐の先端（-Y）を太陽の反対側へ伸ばすため向きを調整
                         umbraGeo.translate(0, -umbraLength / 2, 0);
                         umbraGeo.rotateX(Math.PI);
                         const umbraMat = new THREE.MeshBasicMaterial({
@@ -1303,10 +1240,8 @@
                             side: THREE.DoubleSide,
                             depthWrite: false
                         });
-                        const umbraMesh = new THREE.Mesh(umbraGeo, umbraMat);
-                        earthShadowGroup.add(umbraMesh);
+                        earthShadowGroup.add(new THREE.Mesh(umbraGeo, umbraMat));
 
-                        // 半影（広がる淡い影の円錐）
                         const penumbraLength = 14;
                         const penumbraGeo = new THREE.CylinderGeometry(
                             data.radius * 1.05,
@@ -1324,12 +1259,29 @@
                             side: THREE.DoubleSide,
                             depthWrite: false
                         });
-                        const penumbraMesh = new THREE.Mesh(penumbraGeo, penumbraMat);
-                        earthShadowGroup.add(penumbraMesh);
+                        earthShadowGroup.add(new THREE.Mesh(penumbraGeo, penumbraMat));
                     }
 
-                    // 土星の環（カッシーニの空隙含む）および天王星の淡い環のテクスチャを生成する
-                    // 軌道線（X-Z平面にRingGeometry + MeshBasicMaterialで描画）
+                    // 土星・天王星の環
+                    if (data.hasRings || data.hasSubtleRing) {
+                        const ringInner = data.radius * (data.hasRings ? 1.35 : 1.45);
+                        const ringOuter = data.radius * (data.hasRings ? 2.35 : 1.85);
+                        const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 96);
+                        const ringMat = new THREE.MeshStandardMaterial({
+                            map: createRingTexture(Boolean(data.hasSubtleRing)),
+                            side: THREE.DoubleSide,
+                            transparent: true,
+                            opacity: data.hasRings ? 0.92 : 0.45,
+                            roughness: 0.85,
+                            metalness: 0.05
+                        });
+                        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                        ringMesh.rotation.x = Math.PI / 2;
+                        if (data.hasRings) ringMesh.rotation.y = 0.25;
+                        mesh.add(ringMesh);
+                    }
+
+                    // 軌道線
                     if (data.distance > 0) {
                         const orbitWidth = 0.14;
                         const orbitGeo = new THREE.RingGeometry(
@@ -1357,14 +1309,7 @@
                     labelEl.textContent = data.name;
                     labelsContainer.appendChild(labelEl);
 
-                    const obj = {
-                        data,
-                        mesh,
-                        orbitPivot,
-                        angle: initialAngle,
-                        labelEl
-                    };
-
+                    const obj = { data, mesh, orbitPivot, angle: initialAngle, labelEl };
                     labelEl.addEventListener('click', (e) => {
                         e.stopPropagation();
                         selectCelestialObject(obj);
@@ -1373,7 +1318,6 @@
                     celestialObjects.push(obj);
                 });
 
-                // イベント登録
                 window.addEventListener('resize', onWindowResize);
                 window.addEventListener('keydown', onKeyDown);
                 window.addEventListener('keyup', onKeyUp);
@@ -1382,6 +1326,7 @@
                 window.addEventListener('blur', () => {
                     pressedKeys.clear();
                     isLooking = false;
+                    lookPointerId = null;
                     hideMcpeIndicator();
                 });
                 renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -1398,9 +1343,6 @@
             }
         }
 
-        /**
-         * ウィンドウリサイズ時にカメラとレンダラーのサイズを更新する
-         */
         function onWindowResize() {
             if (!camera || !renderer) return;
             camera.aspect = window.innerWidth / window.innerHeight;
@@ -1409,9 +1351,6 @@
             renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         }
 
-        /**
-         * 天体を選択して詳細パネルを表示し、視線を向ける
-         */
         function selectCelestialObject(obj) {
             selectedObject = obj;
             isCameraTransitioning = true;
@@ -1424,9 +1363,7 @@
             }
 
             celestialObjects.forEach((item) => {
-                if (item.labelEl) {
-                    item.labelEl.classList.toggle('active', item === obj);
-                }
+                if (item.labelEl) item.labelEl.classList.toggle('active', item === obj);
             });
 
             const panel = document.getElementById('info-panel');
@@ -1444,20 +1381,13 @@
             }
         }
 
-        /**
-         * 天体選択と詳細パネルを解除する
-         */
         function clearSelectedObject() {
             selectedObject = null;
             isCameraTransitioning = false;
             desiredLookDirection = null;
-            if (highlightRing) {
-                highlightRing.visible = false;
-            }
+            if (highlightRing) highlightRing.visible = false;
             celestialObjects.forEach((item) => {
-                if (item.labelEl) {
-                    item.labelEl.classList.remove('active');
-                }
+                if (item.labelEl) item.labelEl.classList.remove('active');
             });
             const panel = document.getElementById('info-panel');
             if (panel) {
@@ -1467,9 +1397,6 @@
             }
         }
 
-        /**
-         * カメラ位置と視線を初期状態へリセットする
-         */
         function resetCameraView() {
             if (!camera) return;
             clearSelectedObject();
@@ -1482,9 +1409,6 @@
             syncLookTarget();
         }
 
-        /**
-         * キャンバス上のクリック（ドラッグ量小）で天体を選択する
-         */
         function pickCelestialAtClientPos(clientX, clientY) {
             if (!camera || !renderer || clickableMeshes.length === 0) return;
             const rect = renderer.domElement.getBoundingClientRect();
@@ -1495,14 +1419,14 @@
             if (hits.length > 0) {
                 const hitId = hits[0].object.userData && hits[0].object.userData.id;
                 const found = celestialObjects.find((item) => item.data.id === hitId);
-                if (found) {
-                    selectCelestialObject(found);
-                }
+                if (found) selectCelestialObject(found);
             }
         }
 
         function onPointerDown(e) {
             if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+            if (isLooking) return;
+            lookPointerId = e.pointerId;
             pointerDownPos.x = e.clientX;
             pointerDownPos.y = e.clientY;
             lastLookPointer.x = e.clientX;
@@ -1514,6 +1438,7 @@
 
         function onPointerMove(e) {
             if (!isLooking) return;
+            if (lookPointerId !== null && e.pointerId !== lookPointerId) return;
             const dx = e.clientX - lastLookPointer.x;
             const dy = e.clientY - lastLookPointer.y;
             lastLookPointer.x = e.clientX;
@@ -1532,7 +1457,9 @@
 
         function onPointerUp(e) {
             if (!isLooking) return;
+            if (lookPointerId !== null && e.pointerId !== lookPointerId) return;
             isLooking = false;
+            lookPointerId = null;
             hideMcpeIndicator();
 
             const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
@@ -1572,14 +1499,10 @@
                 clearSelectedObject();
             } else if (code.startsWith('Digit')) {
                 const idx = parseInt(code.replace('Digit', ''), 10);
-                if (idx >= 0 && idx < celestialObjects.length) {
-                    selectCelestialObject(celestialObjects[idx]);
-                }
+                if (idx >= 0 && idx < celestialObjects.length) selectCelestialObject(celestialObjects[idx]);
             } else if (code.startsWith('Numpad')) {
                 const idx = parseInt(code.replace('Numpad', ''), 10);
-                if (idx >= 0 && idx < celestialObjects.length) {
-                    selectCelestialObject(celestialObjects[idx]);
-                }
+                if (idx >= 0 && idx < celestialObjects.length) selectCelestialObject(celestialObjects[idx]);
             }
         }
 
@@ -1587,9 +1510,6 @@
             pressedKeys.delete(e.code);
         }
 
-        /**
-         * キーボードおよび画面パッド・上昇下降ボタンによるカメラ移動を更新する
-         */
         function updateKeyboardCameraMovement() {
             if (!camera) return;
 
@@ -1613,12 +1533,9 @@
             moveDelta.set(0, 0, 0);
             moveDelta.addScaledVector(moveForwardVec, forwardInput);
             moveDelta.addScaledVector(moveRightVec, rightInput);
-            if (moveDelta.lengthSq() > 1) {
-                moveDelta.normalize();
-            }
+            if (moveDelta.lengthSq() > 1) moveDelta.normalize();
             moveDelta.addScaledVector(moveUpVec, verticalInput);
 
-            // 常時ダッシュ有効＋Ctrl同時押しで約2.5倍速（速度は少し落ち着かせた設定）
             const constantSprintMultiplier = 2.5;
             const ctrlBoost = (pressedKeys.has('ControlLeft') || pressedKeys.has('ControlRight')) ? 2.5 : 1.0;
             const moveSpeed = 0.42 * constantSprintMultiplier * ctrlBoost;
@@ -1627,9 +1544,6 @@
             syncLookTarget();
         }
 
-        /**
-         * 3D天体座標を2Dスクリーン座標へ投影してラベル位置を更新する
-         */
         function updateLabels() {
             if (!camera || !renderer) return;
             const width = renderer.domElement.clientWidth || window.innerWidth;
@@ -1671,71 +1585,46 @@
 
         function toggleOrbits() {
             showOrbits = !showOrbits;
-            orbitLines.forEach((line) => {
-                line.visible = showOrbits;
-            });
-            if (earthShadowGroup) {
-                earthShadowGroup.visible = showOrbits;
-            }
+            orbitLines.forEach((line) => { line.visible = showOrbits; });
+            if (earthShadowGroup) earthShadowGroup.visible = showOrbits;
             const btn = document.getElementById('toggle-orbits-btn');
-            if (btn) {
-                btn.textContent = `軌道線: ${showOrbits ? 'ON' : 'OFF'}`;
-            }
+            if (btn) btn.textContent = `軌道線: ${showOrbits ? 'ON' : 'OFF'}`;
         }
 
         function toggleLabels() {
             showLabels = !showLabels;
             const btn = document.getElementById('toggle-labels-btn');
-            if (btn) {
-                btn.textContent = `ラベル: ${showLabels ? 'ON' : 'OFF'}`;
-            }
+            if (btn) btn.textContent = `ラベル: ${showLabels ? 'ON' : 'OFF'}`;
             updateLabels();
         }
 
-        /**
-         * UIボタン・スライダー・ヘルプ折りたたみ等のイベントを初期化する
-         */
         function setupUIControls() {
             const playPauseBtn = document.getElementById('play-pause-btn');
-            if (playPauseBtn) {
-                playPauseBtn.addEventListener('click', togglePlayPause);
-            }
+            if (playPauseBtn) playPauseBtn.addEventListener('click', togglePlayPause);
 
             const speedSlider = document.getElementById('speed-slider');
             const speedValue = document.getElementById('speed-value');
             if (speedSlider) {
                 speedSlider.addEventListener('input', (e) => {
                     speedMultiplier = parseFloat(e.target.value) || 0;
-                    if (speedValue) {
-                        speedValue.textContent = `${speedMultiplier.toFixed(1)}x`;
-                    }
+                    if (speedValue) speedValue.textContent = `${speedMultiplier.toFixed(1)}x`;
                 });
             }
 
             const orbitsBtn = document.getElementById('toggle-orbits-btn');
-            if (orbitsBtn) {
-                orbitsBtn.addEventListener('click', toggleOrbits);
-            }
+            if (orbitsBtn) orbitsBtn.addEventListener('click', toggleOrbits);
 
             const labelsBtn = document.getElementById('toggle-labels-btn');
-            if (labelsBtn) {
-                labelsBtn.addEventListener('click', toggleLabels);
-            }
+            if (labelsBtn) labelsBtn.addEventListener('click', toggleLabels);
 
             const resetBtn = document.getElementById('reset-camera-btn');
-            if (resetBtn) {
-                resetBtn.addEventListener('click', resetCameraView);
-            }
+            if (resetBtn) resetBtn.addEventListener('click', resetCameraView);
 
             const closeInfoBtn = document.getElementById('close-info-btn');
-            if (closeInfoBtn) {
-                closeInfoBtn.addEventListener('click', clearSelectedObject);
-            }
+            if (closeInfoBtn) closeInfoBtn.addEventListener('click', clearSelectedObject);
 
             const unfocusBtn = document.getElementById('unfocus-btn');
-            if (unfocusBtn) {
-                unfocusBtn.addEventListener('click', resetCameraView);
-            }
+            if (unfocusBtn) unfocusBtn.addEventListener('click', resetCameraView);
 
             const toggleHelpBtn = document.getElementById('toggle-help-btn');
             const helpBody = document.getElementById('keyboard-help-body');
@@ -1743,23 +1632,14 @@
             if (toggleHelpBtn && helpBody) {
                 toggleHelpBtn.addEventListener('click', () => {
                     const isHidden = helpBody.classList.toggle('hidden');
-                    if (helpIcon) {
-                        helpIcon.textContent = isHidden ? '▼' : '▲';
-                    }
+                    if (helpIcon) helpIcon.textContent = isHidden ? '▼' : '▲';
                 });
             }
 
             const reloadBtn = document.getElementById('reload-btn');
-            if (reloadBtn) {
-                reloadBtn.addEventListener('click', () => {
-                    window.location.reload();
-                });
-            }
+            if (reloadBtn) reloadBtn.addEventListener('click', () => window.location.reload());
         }
 
-        /**
-         * 地球の影の位置・向きと、月が地球の影に入ったときの月食状態を更新する
-         */
         function updateLunarEclipse() {
             const earthObj = celestialObjects.find(item => item.data.id === 'earth');
             if (!earthObj || !moonMesh || !earthShadowGroup) return;
@@ -1767,7 +1647,6 @@
             earthObj.mesh.getWorldPosition(earthWorldPos);
             moonMesh.getWorldPosition(moonWorldPos);
 
-            // 太陽(0,0,0)から地球へ向かうベクトル（＝地球の影が伸びる向き）
             sunToEarthVec.subVectors(earthWorldPos, sunWorldPos);
             const sunEarthDist = sunToEarthVec.length();
             if (sunEarthDist < 1e-5) return;
@@ -1777,23 +1656,19 @@
             earthShadowGroup.quaternion.setFromUnitVectors(shadowDefaultUp, shadowAxisVec);
             earthShadowGroup.visible = showOrbits;
 
-            // 地球から月へのベクトルを影の軸に投影し、地球の背側（軸方向 > 0）にあるか判定
             earthToMoonVec.subVectors(moonWorldPos, earthWorldPos);
             const alongShadow = earthToMoonVec.dot(shadowAxisVec);
 
             if (alongShadow > 0 && alongShadow < 15) {
-                // 影の軸からの垂直距離（横ズレ）を計算
                 const perpSq = Math.max(0, earthToMoonVec.lengthSq() - alongShadow * alongShadow);
                 const perpDist = Math.sqrt(perpSq);
-
-                // 本影半径と半影半径の目安（視覚的に月食が起きやすいよう少し広めに設定）
                 const t = alongShadow / 14;
                 const umbraRadius = earthObj.data.radius * (0.95 * (1 - t * 0.45)) + 0.35;
                 const penumbraRadius = earthObj.data.radius * (1.05 + t * 0.9) + 0.55;
 
                 let eclipseFactor = 0;
                 if (perpDist <= umbraRadius) {
-                    eclipseFactor = 1.0; // 皆既月食領域
+                    eclipseFactor = 1.0;
                 } else if (perpDist < penumbraRadius) {
                     eclipseFactor = 1.0 - (perpDist - umbraRadius) / (penumbraRadius - umbraRadius);
                 }
@@ -1809,9 +1684,6 @@
             }
         }
 
-        /**
-         * メインアニメーションループ
-         */
         function animate() {
             requestAnimationFrame(animate);
 
@@ -1841,7 +1713,6 @@
 
                     if (isCameraTransitioning) {
                         aimCameraAtWorldPos(focusWorldPos, false);
-                        // 最短角度差でヨー・ピッチを補間し、カメラ位置を軸に視線を合わせる
                         let yawDiff = targetYaw - yaw;
                         while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
                         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
