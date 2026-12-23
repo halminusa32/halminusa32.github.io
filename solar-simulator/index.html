@@ -582,7 +582,21 @@
         let clickableMeshes = [];
         let selectedObject = null;
         let moonPivot = null;
+        let moonMesh = null;
+        let earthShadowGroup = null;
         let highlightRing = null;
+
+        // 再利用する一時ベクトル（月食判定用）
+        const sunWorldPos = new THREE.Vector3(0, 0, 0);
+        const earthWorldPos = new THREE.Vector3();
+        const moonWorldPos = new THREE.Vector3();
+        const sunToEarthVec = new THREE.Vector3();
+        const earthToMoonVec = new THREE.Vector3();
+        const shadowAxisVec = new THREE.Vector3();
+        const shadowDefaultUp = new THREE.Vector3(0, 1, 0);
+        const moonBaseColor = new THREE.Color(0xd1d5db);
+        const moonEclipseColor = new THREE.Color(0x991b1b);
+        const moonTempColor = new THREE.Color();
 
         // 初期カメラ位置と注視点
         const defaultCameraPos = new THREE.Vector3(0, 44, 92);
@@ -1268,53 +1282,53 @@
                             color: 0xd1d5db,
                             roughness: 0.9
                         });
-                        const moonMesh = new THREE.Mesh(moonGeo, moonMat);
-                        moonMesh.position.set(2.2, 0.15, 0);
+                        moonMesh = new THREE.Mesh(moonGeo, moonMat);
+                        moonMesh.position.set(2.2, 0, 0);
                         moonPivot.add(moonMesh);
-                    }
 
-                    // 土星の環（カッシーニの空隙付き）
-                    if (data.hasRings) {
-                        const innerR = data.radius * 1.32;
-                        const outerR = data.radius * 2.38;
-                        const ringGeo = new THREE.RingGeometry(innerR, outerR, 96);
-                        const pos = ringGeo.attributes.position;
-                        const uv = ringGeo.attributes.uv;
-                        for (let i = 0; i < pos.count; i++) {
-                            const x = pos.getX(i);
-                            const y = pos.getY(i);
-                            const dist = Math.sqrt(x * x + y * y);
-                            uv.setXY(i, (dist - innerR) / (outerR - innerR), 0.5);
-                        }
-                        const ringMat = new THREE.MeshBasicMaterial({
-                            map: createRingTexture(false),
-                            side: THREE.DoubleSide,
+                        // 地球が太陽光を遮ってできる影（本影・半影）の3Dボリューム
+                        earthShadowGroup = new THREE.Group();
+                        scene.add(earthShadowGroup);
+
+                        // 本影（濃い影の円錐）
+                        const umbraLength = 14;
+                        const umbraGeo = new THREE.ConeGeometry(data.radius * 0.95, umbraLength, 32, 1, true);
+                        // 円錐の先端（-Y）を太陽の反対側へ伸ばすため向きを調整
+                        umbraGeo.translate(0, -umbraLength / 2, 0);
+                        umbraGeo.rotateX(Math.PI);
+                        const umbraMat = new THREE.MeshBasicMaterial({
+                            color: 0x020617,
                             transparent: true,
-                            opacity: 0.95,
+                            opacity: 0.36,
+                            side: THREE.DoubleSide,
                             depthWrite: false
                         });
-                        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-                        ringMesh.rotation.x = Math.PI / 2 - 0.42;
-                        mesh.add(ringMesh);
-                    }
+                        const umbraMesh = new THREE.Mesh(umbraGeo, umbraMat);
+                        earthShadowGroup.add(umbraMesh);
 
-                    // 天王星の淡い環
-                    if (data.hasSubtleRing) {
-                        const innerR = data.radius * 1.45;
-                        const outerR = data.radius * 1.75;
-                        const ringGeo = new THREE.RingGeometry(innerR, outerR, 64);
-                        const ringMat = new THREE.MeshBasicMaterial({
-                            map: createRingTexture(true),
-                            side: THREE.DoubleSide,
+                        // 半影（広がる淡い影の円錐）
+                        const penumbraLength = 14;
+                        const penumbraGeo = new THREE.CylinderGeometry(
+                            data.radius * 1.05,
+                            data.radius * 1.95,
+                            penumbraLength,
+                            32,
+                            1,
+                            true
+                        );
+                        penumbraGeo.translate(0, -penumbraLength / 2, 0);
+                        const penumbraMat = new THREE.MeshBasicMaterial({
+                            color: 0x0f172a,
                             transparent: true,
-                            opacity: 0.65,
+                            opacity: 0.14,
+                            side: THREE.DoubleSide,
                             depthWrite: false
                         });
-                        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-                        ringMesh.rotation.y = Math.PI / 2 - 0.15;
-                        mesh.add(ringMesh);
+                        const penumbraMesh = new THREE.Mesh(penumbraGeo, penumbraMat);
+                        earthShadowGroup.add(penumbraMesh);
                     }
 
+                    // 土星の環（カッシーニの空隙含む）および天王星の淡い環のテクスチャを生成する
                     // 軌道線（X-Z平面にRingGeometry + MeshBasicMaterialで描画）
                     if (data.distance > 0) {
                         const orbitWidth = 0.14;
@@ -1385,148 +1399,119 @@
         }
 
         /**
-         * UIボタン・スライダーのイベント設定
+         * ウィンドウリサイズ時にカメラとレンダラーのサイズを更新する
          */
-        function setupUIControls() {
-            const playPauseBtn = document.getElementById('play-pause-btn');
-            const playPauseIcon = document.getElementById('play-pause-icon');
-            const playPauseText = document.getElementById('play-pause-text');
-            const speedSlider = document.getElementById('speed-slider');
-            const speedValue = document.getElementById('speed-value');
-            const toggleOrbitsBtn = document.getElementById('toggle-orbits-btn');
-            const toggleLabelsBtn = document.getElementById('toggle-labels-btn');
-            const resetCameraBtn = document.getElementById('reset-camera-btn');
-            const closeInfoBtn = document.getElementById('close-info-btn');
-            const unfocusBtn = document.getElementById('unfocus-btn');
-            const reloadBtn = document.getElementById('reload-btn');
-
-            playPauseBtn.addEventListener('click', () => {
-                isPlaying = !isPlaying;
-                playPauseIcon.textContent = isPlaying ? '⏸' : '▶';
-                playPauseText.textContent = isPlaying ? '一時停止' : '再生';
-            });
-
-            speedSlider.addEventListener('input', (e) => {
-                speedMultiplier = parseFloat(e.target.value);
-                speedValue.textContent = speedMultiplier.toFixed(1) + 'x';
-            });
-
-            toggleOrbitsBtn.addEventListener('click', () => {
-                showOrbits = !showOrbits;
-                orbitLines.forEach(line => {
-                    line.visible = showOrbits;
-                });
-                toggleOrbitsBtn.textContent = `軌道線: ${showOrbits ? 'ON' : 'OFF'}`;
-                toggleOrbitsBtn.classList.toggle('bg-white/15', showOrbits);
-                toggleOrbitsBtn.classList.toggle('bg-white/5', !showOrbits);
-            });
-
-            toggleLabelsBtn.addEventListener('click', () => {
-                showLabels = !showLabels;
-                document.getElementById('labels-container').style.display = showLabels ? 'block' : 'none';
-                toggleLabelsBtn.textContent = `ラベル: ${showLabels ? 'ON' : 'OFF'}`;
-                toggleLabelsBtn.classList.toggle('bg-white/15', showLabels);
-                toggleLabelsBtn.classList.toggle('bg-white/5', !showLabels);
-            });
-
-            resetCameraBtn.addEventListener('click', resetView);
-            unfocusBtn.addEventListener('click', resetView);
-            closeInfoBtn.addEventListener('click', closeInfoPanel);
-
-            if (reloadBtn) {
-                reloadBtn.addEventListener('click', () => window.location.reload());
-            }
-
-            const toggleHelpBtn = document.getElementById('toggle-help-btn');
-            const toggleHelpIcon = document.getElementById('toggle-help-icon');
-            const keyboardHelpBody = document.getElementById('keyboard-help-body');
-            if (toggleHelpBtn && keyboardHelpBody) {
-                toggleHelpBtn.addEventListener('click', () => {
-                    const isHidden = keyboardHelpBody.classList.toggle('hidden');
-                    toggleHelpIcon.textContent = isHidden ? '▼' : '▲';
-                });
-            }
+        function onWindowResize() {
+            if (!camera || !renderer) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         }
 
         /**
-         * 天体を選択してカメラフォーカスと右側の情報パネルを表示する
+         * 天体を選択して詳細パネルを表示し、視線を向ける
          */
-        function selectCelestialObject(targetObj) {
-            if (!targetObj) return;
-            selectedObject = targetObj;
-
-            celestialObjects.forEach(item => {
-                item.labelEl.classList.toggle('active', item === targetObj);
-            });
-
-            const d = targetObj.data;
-            document.getElementById('info-dot').style.backgroundColor = d.color;
-            document.getElementById('info-name').textContent = d.name;
-            document.getElementById('info-english').textContent = d.english;
-            document.getElementById('info-distance').textContent = d.displayDistance;
-            document.getElementById('info-diameter').textContent = d.displayDiameter;
-            document.getElementById('info-period').textContent = d.displayPeriod;
-            document.getElementById('info-desc').textContent = d.description;
-
-            document.getElementById('info-panel').classList.remove('hidden-panel');
-
-            const scale = Math.max(2.2, d.radius * 1.38);
-            highlightRing.scale.set(scale, scale, 1);
-            highlightRing.visible = true;
-
-            const focusDistance = Math.max(4.5, d.radius * 4.2);
-            desiredCameraOffset = new THREE.Vector3(focusDistance * 0.75, focusDistance * 0.55, focusDistance);
+        function selectCelestialObject(obj) {
+            selectedObject = obj;
             isCameraTransitioning = true;
-            targetObj.mesh.getWorldPosition(focusWorldPos);
-            aimCameraAtWorldPos(focusWorldPos, false);
+            desiredLookDirection = null;
+
+            if (highlightRing) {
+                highlightRing.visible = true;
+                const scale = Math.max(1.2, obj.data.radius * 0.65);
+                highlightRing.scale.set(scale, scale, 1);
+            }
+
+            celestialObjects.forEach((item) => {
+                if (item.labelEl) {
+                    item.labelEl.classList.toggle('active', item === obj);
+                }
+            });
+
+            const panel = document.getElementById('info-panel');
+            if (panel) {
+                document.getElementById('info-dot').style.backgroundColor = obj.data.color;
+                document.getElementById('info-name').textContent = obj.data.name;
+                document.getElementById('info-english').textContent = obj.data.english;
+                document.getElementById('info-distance').textContent = obj.data.displayDistance;
+                document.getElementById('info-diameter').textContent = obj.data.displayDiameter;
+                document.getElementById('info-period').textContent = obj.data.displayPeriod;
+                document.getElementById('info-desc').textContent = obj.data.description;
+                panel.classList.remove('hidden-panel');
+                panel.style.transform = 'translateX(0)';
+                panel.style.opacity = '1';
+            }
         }
 
         /**
-         * 情報パネルを閉じ、天体フォーカスを解除する
+         * 天体選択と詳細パネルを解除する
          */
-        function closeInfoPanel() {
-            document.getElementById('info-panel').classList.add('hidden-panel');
+        function clearSelectedObject() {
             selectedObject = null;
             isCameraTransitioning = false;
             desiredLookDirection = null;
             if (highlightRing) {
                 highlightRing.visible = false;
             }
-            celestialObjects.forEach(item => item.labelEl.classList.remove('active'));
+            celestialObjects.forEach((item) => {
+                if (item.labelEl) {
+                    item.labelEl.classList.remove('active');
+                }
+            });
+            const panel = document.getElementById('info-panel');
+            if (panel) {
+                panel.classList.add('hidden-panel');
+                panel.style.transform = 'translateX(120%)';
+                panel.style.opacity = '0';
+            }
         }
 
         /**
-         * フォーカス解除と初期視点へのリセットを行う
+         * カメラ位置と視線を初期状態へリセットする
          */
-        function resetView() {
-            closeInfoPanel();
+        function resetCameraView() {
+            if (!camera) return;
+            clearSelectedObject();
             camera.position.copy(defaultCameraPos);
             const initDir = new THREE.Vector3().subVectors(defaultTarget, defaultCameraPos).normalize();
-            yaw = Math.atan2(initDir.x, -initDir.z);
             pitch = Math.asin(Math.max(-0.999, Math.min(0.999, initDir.y)));
+            yaw = Math.atan2(initDir.x, -initDir.z);
             targetYaw = yaw;
             targetPitch = pitch;
             syncLookTarget();
-            controls.update();
         }
 
         /**
-         * ポインター押下位置の記録とカメラ位置中心のルック開始
+         * キャンバス上のクリック（ドラッグ量小）で天体を選択する
          */
+        function pickCelestialAtClientPos(clientX, clientY) {
+            if (!camera || !renderer || clickableMeshes.length === 0) return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(clickableMeshes, false);
+            if (hits.length > 0) {
+                const hitId = hits[0].object.userData && hits[0].object.userData.id;
+                const found = celestialObjects.find((item) => item.data.id === hitId);
+                if (found) {
+                    selectCelestialObject(found);
+                }
+            }
+        }
+
         function onPointerDown(e) {
+            if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
             pointerDownPos.x = e.clientX;
             pointerDownPos.y = e.clientY;
-            isLooking = true;
             lastLookPointer.x = e.clientX;
             lastLookPointer.y = e.clientY;
+            isLooking = true;
             isCameraTransitioning = false;
-            desiredLookDirection = null;
             showMcpeIndicator(e.clientX, e.clientY);
         }
 
-        /**
-         * ドラッグ移動量に応じてカメラ位置を軸にヨー・ピッチ（見回し）を更新する
-         */
         function onPointerMove(e) {
             if (!isLooking) return;
             const dx = e.clientX - lastLookPointer.x;
@@ -1534,200 +1519,294 @@
             lastLookPointer.x = e.clientX;
             lastLookPointer.y = e.clientY;
 
-            if (!isDragIndicatorVisible && Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 3) {
-                showMcpeIndicator(pointerDownPos.x, pointerDownPos.y);
-            }
-            updateMcpeIndicator(e.clientX, e.clientY);
-
             const sensitivity = 0.0042;
-            // 右ドラッグ（dx > 0）で右（+X方向、yaw増加）へ視線を回転させる
             yaw += dx * sensitivity;
             pitch -= dy * sensitivity;
-            pitch = Math.max(-Math.PI / 2 + 0.015, Math.min(Math.PI / 2 - 0.015, pitch));
+            const maxPitch = Math.PI * 0.495;
+            pitch = Math.max(-maxPitch, Math.min(maxPitch, pitch));
             targetYaw = yaw;
             targetPitch = pitch;
             syncLookTarget();
+            updateMcpeIndicator(e.clientX, e.clientY);
         }
 
-        /**
-         * ホイール操作でカメラ位置を視線方向へ前後移動させる
-         */
+        function onPointerUp(e) {
+            if (!isLooking) return;
+            isLooking = false;
+            hideMcpeIndicator();
+
+            const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+            if (moveDist < 6 && e.target === renderer.domElement) {
+                pickCelestialAtClientPos(e.clientX, e.clientY);
+            }
+        }
+
         function onWheelZoom(e) {
+            if (!camera) return;
             e.preventDefault();
-            isCameraTransitioning = false;
-            desiredLookDirection = null;
-            camera.getWorldDirection(lookDirVec);
-            const zoomStep = Math.sign(e.deltaY) * 3.5;
-            camera.position.addScaledVector(lookDirVec, -zoomStep);
+            const cosPitch = Math.cos(pitch);
+            lookDirVec.set(
+                Math.sin(yaw) * cosPitch,
+                Math.sin(pitch),
+                -Math.cos(yaw) * cosPitch
+            ).normalize();
+            const step = (e.deltaY > 0 ? -1 : 1) * 3.5;
+            camera.position.addScaledVector(lookDirVec, step);
             syncLookTarget();
         }
 
-        /**
-         * ポインター解放時にクリック判定を行い、レイキャストで天体を選択する
-         */
-        function onPointerUp(e) {
-            const wasLooking = isLooking;
-            isLooking = false;
-            hideMcpeIndicator();
-            if (!wasLooking || e.target !== renderer.domElement) return;
-
-            const dx = e.clientX - pointerDownPos.x;
-            const dy = e.clientY - pointerDownPos.y;
-            if (Math.hypot(dx, dy) > 6) return;
-
-            const rect = renderer.domElement.getBoundingClientRect();
-            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-            raycaster.setFromCamera(pointer, camera);
-            const intersects = raycaster.intersectObjects(clickableMeshes, false);
-
-            if (intersects.length > 0) {
-                const hitId = intersects[0].object.userData.id;
-                const found = celestialObjects.find(obj => obj.data.id === hitId);
-                if (found) {
-                    selectCelestialObject(found);
-                }
-            }
-        }
-
-        /**
-         * キーボード押下ハンドラ
-         */
         function onKeyDown(e) {
-            const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
-            if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) {
-                return;
-            }
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+            const code = e.code;
+            pressedKeys.add(code);
 
-            const key = e.key.toLowerCase();
-            if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key) || e.code === 'Space') {
-                e.preventDefault();
-            }
-
-            pressedKeys.add(key);
-            if (e.code) pressedKeys.add(e.code);
-
-            if (e.repeat) return;
-
-            if (key === 'p') {
-                document.getElementById('play-pause-btn').click();
-            } else if (key === 'r') {
-                resetView();
-            } else if (key === 'o') {
-                document.getElementById('toggle-orbits-btn').click();
-            } else if (key === 'l') {
-                document.getElementById('toggle-labels-btn').click();
-            } else if (key === 'escape') {
-                closeInfoPanel();
-            } else if (key >= '0' && key <= '8') {
-                const idx = parseInt(key, 10);
-                if (celestialObjects[idx]) {
+            if (code === 'KeyP') {
+                togglePlayPause();
+            } else if (code === 'KeyR') {
+                resetCameraView();
+            } else if (code === 'KeyO') {
+                toggleOrbits();
+            } else if (code === 'KeyL') {
+                toggleLabels();
+            } else if (code === 'Escape') {
+                clearSelectedObject();
+            } else if (code.startsWith('Digit')) {
+                const idx = parseInt(code.replace('Digit', ''), 10);
+                if (idx >= 0 && idx < celestialObjects.length) {
+                    selectCelestialObject(celestialObjects[idx]);
+                }
+            } else if (code.startsWith('Numpad')) {
+                const idx = parseInt(code.replace('Numpad', ''), 10);
+                if (idx >= 0 && idx < celestialObjects.length) {
                     selectCelestialObject(celestialObjects[idx]);
                 }
             }
         }
 
-        /**
-         * キーボード解放ハンドラ
-         */
         function onKeyUp(e) {
-            pressedKeys.delete(e.key.toLowerCase());
-            if (e.code) pressedKeys.delete(e.code);
+            pressedKeys.delete(e.code);
         }
 
         /**
-         * マイクラ風の水平移動・上下移動・ダッシュをカメラと注視点に適用する
+         * キーボードおよび画面パッド・上昇下降ボタンによるカメラ移動を更新する
          */
         function updateKeyboardCameraMovement() {
-            const hasDpadInput = dpadPressedDirs.forward || dpadPressedDirs.backward || dpadPressedDirs.left || dpadPressedDirs.right;
-            const hasVerticalButtonInput = ascendHeld || descendHeld;
-            if (pressedKeys.size === 0 && !hasDpadInput && !hasVerticalButtonInput) return;
-            if (!camera || !controls) return;
+            if (!camera) return;
 
-            const moveForward = pressedKeys.has('w') || pressedKeys.has('arrowup') || dpadPressedDirs.forward;
-            const moveBackward = pressedKeys.has('s') || pressedKeys.has('arrowdown') || dpadPressedDirs.backward;
-            const moveLeft = pressedKeys.has('a') || pressedKeys.has('arrowleft') || dpadPressedDirs.left;
-            const moveRight = pressedKeys.has('d') || pressedKeys.has('arrowright') || dpadPressedDirs.right;
-            const moveUp = pressedKeys.has(' ') || pressedKeys.has('Space') || ascendHeld;
-            const moveDown = pressedKeys.has('shift') || pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight') || descendHeld;
-            // 常時ダッシュを有効化
-            const isDashing = true;
+            const forwardInput =
+                (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp') || dpadPressedDirs.forward ? 1 : 0) -
+                (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown') || dpadPressedDirs.backward ? 1 : 0);
 
-            if (!moveForward && !moveBackward && !moveLeft && !moveRight && !moveUp && !moveDown) {
-                return;
-            }
+            const rightInput =
+                (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight') || dpadPressedDirs.right ? 1 : 0) -
+                (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft') || dpadPressedDirs.left ? 1 : 0);
 
-            // 手動移動開始時は自動カメラ追従を解除
-            isCameraTransitioning = false;
-            if (selectedObject) {
-                selectedObject = null;
-                highlightRing.visible = false;
-                celestialObjects.forEach(item => item.labelEl.classList.remove('active'));
-            }
+            const verticalInput =
+                (pressedKeys.has('Space') || ascendHeld ? 1 : 0) -
+                (pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight') || descendHeld ? 1 : 0);
 
-            const distToTarget = camera.position.distanceTo(controls.target);
-            const baseSpeed = Math.max(0.22, Math.min(1.05, distToTarget * 0.012));
-            const moveSpeed = isDashing ? baseSpeed * 2.5 : baseSpeed;
+            if (forwardInput === 0 && rightInput === 0 && verticalInput === 0) return;
 
-            // X-Z平面に投影して正規化した前後方向
-            camera.getWorldDirection(moveForwardVec);
-            moveForwardVec.y = 0;
-            if (moveForwardVec.lengthSq() > 1e-6) {
-                moveForwardVec.normalize();
-            } else {
-                moveForwardVec.set(0, 0, -1);
-            }
-            moveRightVec.crossVectors(moveForwardVec, moveUpVec).normalize();
+            moveForwardVec.set(Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+            moveRightVec.set(Math.cos(yaw), 0, Math.sin(yaw)).normalize();
 
             moveDelta.set(0, 0, 0);
-            if (moveForward) moveDelta.add(moveForwardVec);
-            if (moveBackward) moveDelta.sub(moveForwardVec);
-            if (moveRight) moveDelta.add(moveRightVec);
-            if (moveLeft) moveDelta.sub(moveRightVec);
-            if (moveUp) moveDelta.add(moveUpVec);
-            if (moveDown) moveDelta.sub(moveUpVec);
-
-            if (moveDelta.lengthSq() > 0) {
-                moveDelta.normalize().multiplyScalar(moveSpeed);
-                camera.position.add(moveDelta);
-                syncLookTarget();
+            moveDelta.addScaledVector(moveForwardVec, forwardInput);
+            moveDelta.addScaledVector(moveRightVec, rightInput);
+            if (moveDelta.lengthSq() > 1) {
+                moveDelta.normalize();
             }
+            moveDelta.addScaledVector(moveUpVec, verticalInput);
+
+            // 常時ダッシュ有効＋Ctrl同時押しで約2.5倍速（速度は少し落ち着かせた設定）
+            const constantSprintMultiplier = 2.5;
+            const ctrlBoost = (pressedKeys.has('ControlLeft') || pressedKeys.has('ControlRight')) ? 2.5 : 1.0;
+            const moveSpeed = 0.42 * constantSprintMultiplier * ctrlBoost;
+
+            camera.position.addScaledVector(moveDelta, moveSpeed);
+            syncLookTarget();
         }
 
         /**
-         * ウィンドウサイズ変更時のアスペクト比と描画サイズ更新
-         */
-        function onWindowResize() {
-            if (!camera || !renderer) return;
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        }
-
-        /**
-         * 各天体の3D位置を2Dスクリーン座標へ投影してラベルを更新する
+         * 3D天体座標を2Dスクリーン座標へ投影してラベル位置を更新する
          */
         function updateLabels() {
-            if (!showLabels || !camera) return;
+            if (!camera || !renderer) return;
+            const width = renderer.domElement.clientWidth || window.innerWidth;
+            const height = renderer.domElement.clientHeight || window.innerHeight;
 
-            celestialObjects.forEach(obj => {
-                obj.mesh.getWorldPosition(labelProjVec);
-                labelProjVec.y += obj.data.radius * 1.15;
-                labelProjVec.project(camera);
-
-                if (labelProjVec.z > 1) {
+            celestialObjects.forEach((obj) => {
+                if (!obj.labelEl) return;
+                if (!showLabels) {
                     obj.labelEl.style.display = 'none';
                     return;
                 }
+                obj.mesh.getWorldPosition(labelProjVec);
+                labelProjVec.y += obj.data.radius + 0.6;
+                labelProjVec.project(camera);
 
-                const x = (labelProjVec.x * 0.5 + 0.5) * window.innerWidth;
-                const y = (labelProjVec.y * -0.5 + 0.5) * window.innerHeight;
+                const isBehind = labelProjVec.z > 1;
+                const x = (labelProjVec.x * 0.5 + 0.5) * width;
+                const y = (-labelProjVec.y * 0.5 + 0.5) * height;
 
-                obj.labelEl.style.display = 'block';
-                obj.labelEl.style.left = `${x}px`;
-                obj.labelEl.style.top = `${y}px`;
+                if (isBehind || x < -80 || x > width + 80 || y < -80 || y > height + 80) {
+                    obj.labelEl.style.display = 'none';
+                } else {
+                    obj.labelEl.style.display = 'block';
+                    obj.labelEl.style.left = `${x}px`;
+                    obj.labelEl.style.top = `${y}px`;
+                }
             });
+        }
+
+        function togglePlayPause() {
+            isPlaying = !isPlaying;
+            const icon = document.getElementById('play-pause-icon');
+            const text = document.getElementById('play-pause-text');
+            if (icon && text) {
+                icon.textContent = isPlaying ? '⏸' : '▶';
+                text.textContent = isPlaying ? '一時停止' : '再生';
+            }
+        }
+
+        function toggleOrbits() {
+            showOrbits = !showOrbits;
+            orbitLines.forEach((line) => {
+                line.visible = showOrbits;
+            });
+            if (earthShadowGroup) {
+                earthShadowGroup.visible = showOrbits;
+            }
+            const btn = document.getElementById('toggle-orbits-btn');
+            if (btn) {
+                btn.textContent = `軌道線: ${showOrbits ? 'ON' : 'OFF'}`;
+            }
+        }
+
+        function toggleLabels() {
+            showLabels = !showLabels;
+            const btn = document.getElementById('toggle-labels-btn');
+            if (btn) {
+                btn.textContent = `ラベル: ${showLabels ? 'ON' : 'OFF'}`;
+            }
+            updateLabels();
+        }
+
+        /**
+         * UIボタン・スライダー・ヘルプ折りたたみ等のイベントを初期化する
+         */
+        function setupUIControls() {
+            const playPauseBtn = document.getElementById('play-pause-btn');
+            if (playPauseBtn) {
+                playPauseBtn.addEventListener('click', togglePlayPause);
+            }
+
+            const speedSlider = document.getElementById('speed-slider');
+            const speedValue = document.getElementById('speed-value');
+            if (speedSlider) {
+                speedSlider.addEventListener('input', (e) => {
+                    speedMultiplier = parseFloat(e.target.value) || 0;
+                    if (speedValue) {
+                        speedValue.textContent = `${speedMultiplier.toFixed(1)}x`;
+                    }
+                });
+            }
+
+            const orbitsBtn = document.getElementById('toggle-orbits-btn');
+            if (orbitsBtn) {
+                orbitsBtn.addEventListener('click', toggleOrbits);
+            }
+
+            const labelsBtn = document.getElementById('toggle-labels-btn');
+            if (labelsBtn) {
+                labelsBtn.addEventListener('click', toggleLabels);
+            }
+
+            const resetBtn = document.getElementById('reset-camera-btn');
+            if (resetBtn) {
+                resetBtn.addEventListener('click', resetCameraView);
+            }
+
+            const closeInfoBtn = document.getElementById('close-info-btn');
+            if (closeInfoBtn) {
+                closeInfoBtn.addEventListener('click', clearSelectedObject);
+            }
+
+            const unfocusBtn = document.getElementById('unfocus-btn');
+            if (unfocusBtn) {
+                unfocusBtn.addEventListener('click', resetCameraView);
+            }
+
+            const toggleHelpBtn = document.getElementById('toggle-help-btn');
+            const helpBody = document.getElementById('keyboard-help-body');
+            const helpIcon = document.getElementById('toggle-help-icon');
+            if (toggleHelpBtn && helpBody) {
+                toggleHelpBtn.addEventListener('click', () => {
+                    const isHidden = helpBody.classList.toggle('hidden');
+                    if (helpIcon) {
+                        helpIcon.textContent = isHidden ? '▼' : '▲';
+                    }
+                });
+            }
+
+            const reloadBtn = document.getElementById('reload-btn');
+            if (reloadBtn) {
+                reloadBtn.addEventListener('click', () => {
+                    window.location.reload();
+                });
+            }
+        }
+
+        /**
+         * 地球の影の位置・向きと、月が地球の影に入ったときの月食状態を更新する
+         */
+        function updateLunarEclipse() {
+            const earthObj = celestialObjects.find(item => item.data.id === 'earth');
+            if (!earthObj || !moonMesh || !earthShadowGroup) return;
+
+            earthObj.mesh.getWorldPosition(earthWorldPos);
+            moonMesh.getWorldPosition(moonWorldPos);
+
+            // 太陽(0,0,0)から地球へ向かうベクトル（＝地球の影が伸びる向き）
+            sunToEarthVec.subVectors(earthWorldPos, sunWorldPos);
+            const sunEarthDist = sunToEarthVec.length();
+            if (sunEarthDist < 1e-5) return;
+            shadowAxisVec.copy(sunToEarthVec).divideScalar(sunEarthDist);
+
+            earthShadowGroup.position.copy(earthWorldPos);
+            earthShadowGroup.quaternion.setFromUnitVectors(shadowDefaultUp, shadowAxisVec);
+            earthShadowGroup.visible = showOrbits;
+
+            // 地球から月へのベクトルを影の軸に投影し、地球の背側（軸方向 > 0）にあるか判定
+            earthToMoonVec.subVectors(moonWorldPos, earthWorldPos);
+            const alongShadow = earthToMoonVec.dot(shadowAxisVec);
+
+            if (alongShadow > 0 && alongShadow < 15) {
+                // 影の軸からの垂直距離（横ズレ）を計算
+                const perpSq = Math.max(0, earthToMoonVec.lengthSq() - alongShadow * alongShadow);
+                const perpDist = Math.sqrt(perpSq);
+
+                // 本影半径と半影半径の目安（視覚的に月食が起きやすいよう少し広めに設定）
+                const t = alongShadow / 14;
+                const umbraRadius = earthObj.data.radius * (0.95 * (1 - t * 0.45)) + 0.35;
+                const penumbraRadius = earthObj.data.radius * (1.05 + t * 0.9) + 0.55;
+
+                let eclipseFactor = 0;
+                if (perpDist <= umbraRadius) {
+                    eclipseFactor = 1.0; // 皆既月食領域
+                } else if (perpDist < penumbraRadius) {
+                    eclipseFactor = 1.0 - (perpDist - umbraRadius) / (penumbraRadius - umbraRadius);
+                }
+
+                moonTempColor.copy(moonBaseColor).lerp(moonEclipseColor, eclipseFactor);
+                moonMesh.material.color.copy(moonTempColor);
+                moonMesh.material.emissive.setHex(0x450a0a);
+                moonMesh.material.emissiveIntensity = eclipseFactor * 0.45;
+            } else {
+                moonMesh.material.color.copy(moonBaseColor);
+                moonMesh.material.emissive.setHex(0x000000);
+                moonMesh.material.emissiveIntensity = 0;
+            }
         }
 
         /**
@@ -1753,6 +1832,8 @@
                         moonPivot.rotation.y += 0.04 * speedMultiplier;
                     }
                 }
+
+                updateLunarEclipse();
 
                 if (selectedObject) {
                     selectedObject.mesh.getWorldPosition(focusWorldPos);
